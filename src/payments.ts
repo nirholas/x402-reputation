@@ -176,7 +176,7 @@ function buildRail(
     return null;
   }
   // EIP-712 domain only matters on the EVM rail; Solana carries `feePayer`.
-  const eip712 = isSolana(network) ? undefined : (priced.asset as any).eip712;
+  const eip712 = isSolana(String(network)) ? undefined : (priced.asset as any).eip712;
   return {
     scheme: "exact",
     network,
