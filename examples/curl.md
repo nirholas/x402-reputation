@@ -62,13 +62,12 @@ The paid `200` body is the signed reliability report: `score`, `grade`,
 `fulfillmentRate`, `refundRate`, `outcomes`, `attestorsByRail`, `confidence`,
 the `method` used to compute it, and a `sample` of recent attestations.
 
-## 4. Things that are free
+## 4. Free routes, and failures that are not free
 
 ```bash
-# a merchant nobody has attested to → free 404, no charge
-curl -s -i http://localhost:4024/score/nobody.example
-
-# a duplicate attestation → free 409, no charge
+# a merchant nobody has attested to → 404 after payment (the paywall settles first,
+# so list /merchants below before buying a report)
+# a duplicate attestation → 409 after payment as well
 # (same attestor, same payment.transaction, same merchant)
 
 # the index, one attestation, and signature checks

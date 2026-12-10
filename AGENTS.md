@@ -1,54 +1,49 @@
 # AGENTS.md
 
-Operating notes for AI coding agents (Claude Code, Codex, Cursor, Copilot and others) working in this repository. Everything here is derived from the files actually in the tree, so trust it over guesses, and update it when the facts change.
+Operating notes for AI coding agents working in this repository. Everything here is read from the files in the tree; update it when the facts change.
 
 ## What this repository is
 
-Did the merchant actually deliver? Reliability scores computed from signed fulfillment attestations
+TypeScript Express service with two x402-paywalled routes (`GET /score/:merchantId`, `POST /attest`, $0.001 each) over a file-based ledger of signed fulfillment attestations. Self-contained: no external API. Attestor identity and payment transactions are not verified, so do not describe scores as proof.
 
-- Homepage: https://nirholas.github.io/x402-reputation/
 - Source: https://github.com/nirholas/x402-reputation
-- Primary language: TypeScript
-- License: Apache License 2.0 (see the LICENSE file)
+- Site: https://nirholas.github.io/x402-reputation/ (GitHub Pages, legacy build from `/docs` on `main`)
+- License: Apache-2.0 (see `LICENSE`)
 
-## Repository layout
+## Layout
 
-- `docs/`
-- `examples/`
-- `public/`
-- `src/`
-- `README.md`
-- `LICENSE`
-- `package.json`
-
-## Setup
-
-```bash
-npm install
-```
+- `src/server.ts`: Express app: paywall, free routes (`/merchants`, `/attestations/:id`, `/verify`, `/health`), paid routes, static `public/`. Port 4024.
+- `src/payments.ts`: Dual-rail x402 paywall (per-route price or resolver), Solana fee-payer discovery from the facilitator, settlement receipt helpers. Settles BEFORE the route handler runs.
+- `src/service.ts`: `createAttestation`, `scoreMerchant`, `merchantIndex`, scoring constants (half-life, per-attestor cap, outcome credit).
+- `src/sign.ts`: Canonical-JSON HMAC-SHA256 `signArtifact`, `resignInPlace`, `verify`; dev-secret fallback.
+- `src/store.ts`: JSON file persistence under `DATA_DIR` (default `data/`).
+- `src/wallet.ts`: EVM and Solana address parsing for attestors.
+- `src/schemas.ts`: Bazaar `outputSchema` per paid route.
+- `public/`: Files served by the app (index.html, openapi.json, `.well-known/x402`). Not the Pages site.
+- `docs/`: GitHub Pages site (index.html, tutorial.md, api.md, agents.md, sitemap.xml, llms.txt). `.nojekyll` is set, so .md files are served raw and links need the `.md` suffix.
+- `examples/`: `agent-client.ts` (paid flow with x402-fetch and viem), `curl.md`, `mcp-tool.md`.
+- `plugins/, .claude-plugin/`: Claude Code plugin and marketplace manifest.
+- `skill.md, openapi.json, llms.txt, llms-full.txt`: Agent-facing docs. `llms-full.txt` is the README up to the growth footer.
 
 ## Commands
+
+Node ^22.20.0 || >=24.5.0. Install with `npm install` (the lockfile is `package-lock.json`).
 
 | Task | Command |
 |---|---|
 | dev | `npm run dev` |
-| start | `npm start` |
 | build | `npm run build` |
+| start | `npm start` |
+| client | `npm run client` |
 
-Run the test and lint commands above before you consider a change finished. If a command fails on code you did not touch, say so in your report instead of silently skipping it.
+There is no test suite. `npm run build` (`tsc`) is the only static check; run it before finishing.
 
-## Conventions
+## Rules
 
-- TypeScript runs in strict mode; do not loosen `tsconfig.json` to make an error go away.
-- `.env` files are gitignored; never commit credentials, and read configuration from environment variables.
-- Commit messages follow Conventional Commits (`type(scope): summary`), matching the existing history.
-- Read the surrounding code before adding to it, and match its naming, file organisation and error-handling style.
-- Keep `README.md` accurate: if a change alters behaviour, commands or configuration, update the docs in the same commit.
-- Do not leave TODO comments, stub functions, placeholder data or commented-out code behind. Finish what you start or leave it out.
-- Small, focused commits with a subject line that describes the change, not the act of committing.
-
-## Where to raise things
-
-- Bugs and feature requests: https://github.com/nirholas/x402-reputation/issues
-- Questions and ideas: https://github.com/nirholas/x402-reputation/discussions
-- Security issues: report privately at https://github.com/nirholas/x402-reputation/security/advisories/new, never in a public issue.
+- The paywall settles payment before the handler runs, so 404, 409 and 400 responses from `/score` and `/attest` are charged. `hasAttestations` and `isDuplicate` in `src/service.ts` are not wired into the paywall. Docs must not call those failures free.
+- `createAttestation` defaults a missing or invalid `outcome` to `fulfilled`.
+- `sign.ts` falls back to a public dev secret with no startup warning.
+- Keep `README.md`, `skill.md`, `openapi.json`, `public/.well-known/x402` and `docs/` in step with `src/` when prices, routes, fields or networks change.
+- Do not create or edit anything under `.github/workflows/`.
+- Never commit `.env`, keys or a real `SIGNING_SECRET`. Security issues go through `SECURITY.md`, never a public issue.
+- No TODO comments, stubs or placeholder data. Commit messages describe the change.

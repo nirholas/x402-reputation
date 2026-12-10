@@ -1,7 +1,7 @@
 {
   "name": "x402-reputation",
   "version": "0.1.0",
-  "description": "Did the merchant actually deliver? Reliability scores computed from signed fulfillment attestations",
+  "description": "x402-reputation is a TypeScript Express service that stores signed merchant fulfillment attestations and sells a recency-weighted reliability score computed from them, $0.001 per call in USDC over x402 on Base or Solana.",
   "license": "Apache-2.0",
   "author": "nirholas <nichxbt@gmail.com>",
   "type": "module",
@@ -13,17 +13,20 @@
   "homepage": "https://nirholas.github.io/x402-reputation/",
   "keywords": [
     "x402",
-    "micropayments",
+    "http-402",
     "usdc",
-    "solana",
     "base",
+    "solana",
     "ai-agents",
     "agentic-commerce",
+    "micropayments",
     "reputation",
     "attestations",
     "reliability",
     "trust",
-    "scoring"
+    "scoring",
+    "express",
+    "typescript"
   ],
   "scripts": {
     "dev": "tsx src/server.ts",
@@ -54,5 +57,8 @@
     "uuid@<11.1.1": "^11.1.1",
     "ws@>=8.0.0 <8.23.0": "^8.23.1",
     "ws@>=7.0.0 <7.5.14": "^7.5.14"
+  },
+  "bugs": {
+    "url": "https://github.com/nirholas/x402-reputation/issues"
   }
 }

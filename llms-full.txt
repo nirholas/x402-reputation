@@ -1,100 +1,113 @@
 # x402-reputation
 
-> Did the merchant actually deliver? Reliability scores computed from signed fulfillment attestations
+x402-reputation is a TypeScript Express service that keeps a ledger of signed merchant fulfillment attestations and sells a reliability score computed from them, charging $0.001 in USDC per call over x402 (HTTP 402) on Base or Solana.
 
-# x402-reputation
+A buyer who paid a merchant posts an attestation (`fulfilled`, `partial`, `failed` or `refunded`) naming the payment transaction. An agent about to pay a merchant buys that merchant's report: a 0 to 100 score and letter grade, fulfillment, refund and failure rates, attestor counts per rail, a confidence label and a sample of recent attestations. Everything is self-contained: no external API, no API key, state in a JSON file.
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![x402](https://img.shields.io/badge/payments-x402-0052ff.svg)](https://x402.org)
-[![USDC on Base + Solana](https://img.shields.io/badge/USDC-Base%20%2B%20Solana-0052ff.svg)](https://x402.org)
+**Trust model, stated plainly.** The service does not check that an attestation's payment transaction exists on chain, and it does not authenticate the attestor: `attestor` is an address string the caller supplies, and the only price of an attestation is the $0.001 fee. The score is a recency-weighted summary of what callers claimed, with damping per attestor address (see FAQ), not proof of delivery.
 
-**did the merchant actually deliver?**: Reliability scores built from signed fulfillment attestations: each one tied to a payment that provably settled. Recency-decayed, per-attestor capped, and honest about its own confidence.
+## Install and run
 
-## Why x402 for this
-
-Reputation systems normally cost nothing to write to, which is exactly why they fill with noise. Charging a cent per attestation puts a real, tiny price on every claim, and because each attestation must name the settled payment it is about, the cost of manufacturing a fake history scales with the cost of manufacturing fake payments. Reading is priced the same way: an agent about to spend money on a merchant can buy the merchant's record for a tenth of a cent, in one request, with the report in the response.
-
-## Pay in USDC on Base **or** Solana: your client picks the rail
-
-Every paid route answers an unpaid request with a 402 whose `accepts` array
-carries both rails:
-
-| Rail | Networks | Asset | payTo |
-|---|---|---|---|
-| EVM | `base-sepolia` (default) · `base` | USDC | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` |
-| Solana | `solana-devnet` (default) · `solana` | USDC | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` |
-
-Each rail settles through **its own facilitator**: they are not interchangeable:
-
-| Rail | Facilitator | Env |
-|---|---|---|
-| EVM | `https://x402.org/facilitator` | `FACILITATOR_URL` |
-| Solana | `https://facilitator.payai.network` | `SOLANA_FACILITATOR_URL` |
-
-The x402.org reference facilitator settles Base but not Solana, so the Solana
-rail defaults to PayAI's. On Solana, `extra.feePayer` is that facilitator's
-sponsor account: discovered from its `/supported` endpoint at boot: so a payer
-needs only USDC, never SOL for gas.
-
-## Quickstart
+Needs Node `^22.20.0 || >=24.5.0`.
 
 ```bash
 git clone https://github.com/nirholas/x402-reputation && cd x402-reputation
 npm install
-cp .env.example .env       # optional: every value has a working default
-npm run dev
-
-# in another terminal, the full paid flow on the EVM rail:
-PRIVATE_KEY=0xYourFundedBaseSepoliaKey npm run client
+cp .env.example .env     # every value has a default
+npm run dev              # http://localhost:4024
 ```
 
+Probe the paid routes (no `X-PAYMENT` header, so you get the `402` challenge with both rails):
+
+```bash
+curl -i http://localhost:4024/score/osteria-fiorentina.example
+curl -i -X POST http://localhost:4024/attest -H 'content-type: application/json' \
+  -d '{"merchantId":"osteria-fiorentina.example","outcome":"fulfilled","payment":{"transaction":"0xabc","network":"base-sepolia","amount":"$0.01"},"attestor":"0x40252CFDF8B20Ed757D61ff157719F33Ec332402"}'
+```
+
+The full paid flow (attest, score, verify) runs from a Base Sepolia wallet with USDC ([faucet](https://faucet.circle.com)):
+
+```bash
+PRIVATE_KEY=0x... npm run client
+```
+
+## Payment requirements
+
+Both paid routes cost `$0.001` (1000 atomic USDC) and answer an unpaid request with `402`, `x402Version: 1`, scheme `exact`, `maxTimeoutSeconds: 120`, and one `accepts` entry per rail. Read from `src/payments.ts`:
+
+| Rail | Network (default) | Facilitator (default) | Override |
+|---|---|---|---|
+| EVM | `base-sepolia` (testnet) | `https://x402.org/facilitator` | `NETWORK=base`, `FACILITATOR_URL` |
+| Solana | `solana-devnet` (testnet) | `https://facilitator.payai.network` | `SOLANA_NETWORK=mainnet-beta`, `SOLANA_FACILITATOR_URL` |
+
+Both default to test networks. `payTo` defaults to the x402 Suite's public addresses (`PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS` override them; the server prints a note while defaults are in use). On Solana the facilitator's fee-payer account is read from its `/supported` endpoint at first use (`SOLANA_FEE_PAYER` pins it, a built-in PayAI account is the fallback), so a payer needs USDC but no SOL. Settlement happens before the route handler runs.
 
 ## API
 
 | Route | Price | What you get back |
 |---|---|---|
-| `GET /score/:merchantId` | $0.001 | Reliability report (fulfillment rate, refund rate, sample attestations) |
-| `POST /attest` | $0.001 | Signed attestation record (links payment tx + outcome) |
-| `GET /merchants` | free | Merchant index with attestation counts |
-| `GET /attestations/:id` | free | Signed attestation record |
-| `POST /verify` | free | `{ valid: true | false }` |
-| `GET /health` | free | `{ ok: true }` |
-| `GET /.well-known/x402` | free | Machine-readable discovery manifest |
+| `GET /score/:merchantId` | $0.001 | Signed reliability report |
+| `POST /attest` | $0.001 | Signed attestation record (`201`) |
+| `GET /merchants` | free | Merchants with attestation counts |
+| `GET /attestations/:id` | free | One signed attestation |
+| `POST /verify` | free | `{valid}` for a signed artifact |
+| `GET /health` | free | `{ok: true, service}` |
+| `GET /.well-known/x402`, `GET /skill.md` | free | Discovery manifest, agent skill file |
 
-Both paid routes decline to charge when they cannot produce an artifact: an unknown merchant gets a **free** `404`, and a duplicate attestation gets a **free** `409`. You only ever pay for a report or a record you actually receive.
+`POST /attest` body: `merchantId` (2 to 64 chars of `a-z0-9._:-`, lowercased), `attestor` (an EVM address or Solana public key), `payment.transaction` (required, any string up to 128 chars), optional `outcome`, `payment.network`, `payment.amount`, `note` (up to 280 chars). Full field and error reference: [skill.md](skill.md), [docs/api.md](https://nirholas.github.io/x402-reputation/api.md).
 
-## How x402 works here
+## Configuration
 
-1. Call a paid route with no payment → **402** with `accepts[]` quoting the exact price on **both** rails.
-2. Your client picks a rail and signs: EIP-3009 `transferWithAuthorization` (EVM) or a serialized SPL transfer (Solana).
-3. Retry with the `X-PAYMENT` header. The facilitator **for that rail** verifies and settles.
-4. The server returns **the artifact in the 200 body**, plus `X-PAYMENT-RESPONSE` carrying `{ rail, network, transaction, payer }`.
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT`, `DATA_DIR` | `4024`, `data` | Listen port; folder holding `attestations.json` |
+| `PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS` | Suite public addresses | Where fees are paid |
+| `NETWORK`, `FACILITATOR_URL` | `base-sepolia`, x402.org | EVM rail |
+| `SOLANA_NETWORK`, `SOLANA_FACILITATOR_URL`, `SOLANA_FEE_PAYER` | `solana-devnet`, PayAI, discovered | Solana rail |
+| `SIGNING_SECRET` | `dev-secret-change-me` (public) | HMAC key for every signed artifact |
+| `HALF_LIFE_DAYS`, `MAX_ATTESTOR_SHARE`, `SAMPLE_SIZE` | `30`, `0.25`, `5` | Scoring knobs |
 
-Mainnet: `NETWORK=base`, `SOLANA_NETWORK=mainnet-beta`, and mainnet-capable
-`FACILITATOR_URL` / `SOLANA_FACILITATOR_URL`.
+## FAQ
 
-## Real backend / API keys
+### What is x402-reputation?
 
-Fully self-contained: **no external APIs and no API keys**. State is file-based (`data/attestations.json`) and scores are computed on demand from it.
-Artifacts are signed with HMAC-SHA256 using `SIGNING_SECRET`; the dev default
-(`dev-secret-change-me`) is public, so set your own in production.
+A paid HTTP service with two priced routes: `POST /attest` records a signed attestation about a merchant, and `GET /score/:merchantId` returns a signed reliability report computed from the attestations on file. It exists so an agent can ask "did this merchant deliver?" for a tenth of a cent before paying it.
 
-## For AI agents
+### How is the score computed?
 
-- **skill.md**: [skill.md](skill.md): agent-facing endpoints, prices, schemas, error codes.
-- **Discovery manifest**: [`/.well-known/x402`](public/.well-known/x402), served live by the app, listing **both networks per resource**: indexable by [x402scan.com](https://x402scan.com), the x402 Bazaar, and [agentic.market](https://agentic.market). List your deployment there so paying agents can find it.
-- **MCP**: [examples/mcp-tool.md](examples/mcp-tool.md): wrap these routes as MCP tools for Claude.
-- **Raw flow**: [examples/curl.md](examples/curl.md): the 402 → pay → 200 walkthrough by hand.
+Each attestation has a credit by outcome (`fulfilled` 1, `partial` 0.5, `refunded` 0.25, `failed` 0) and a weight that halves every `HALF_LIFE_DAYS` (default 30). One attestor address cannot contribute more than `MAX_ATTESTOR_SHARE` (default 25%) of the total weight. The score is the weighted credit over the weighted total, rounded to 0 to 100, graded A (90+), B (75+), C (60+), D (40+), F. `confidence` is `none`, `low`, `medium` or `high` from the attestation count and the number of distinct attestors (high needs at least 10 and 4).
 
-## Docs
+### Does it verify that the payment really happened?
 
-Full docs on GitHub Pages: **https://nirholas.github.io/x402-reputation/**: [tutorial](docs/tutorial.md) · [API reference](docs/api.md) · [for agents](docs/agents.md)
+No. `payment.transaction` is stored as given, and neither it nor the attestor is checked against a chain or signed by a wallet. The per-attestor cap is per address string, so many addresses defeat it. Treat reports as a summary of claims, weigh `confidence` and `distinctAttestors`, and do not describe a score as proof of delivery.
 
-Part of the [x402 Suite](https://github.com/nirholas/x402-suite).
+### What do I pay with, and on which network?
 
-## Support
+USDC at $0.001 per paid call, on Base (`base-sepolia` by default) or Solana (`solana-devnet` by default). The client picks the rail from the 402 `accepts` array. Set `NETWORK=base` and `SOLANA_NETWORK=mainnet-beta` for mainnet.
 
-nichxbt@gmail.com
+### Do I pay for a 404 or a duplicate?
+
+Yes. The `402` challenge is issued before the merchant is looked up or the body is read, and payment settles before the handler runs, so an unknown merchant (`404 NO_ATTESTATIONS`), a duplicate attestation (`409 DUPLICATE_ATTESTATION`) or an invalid body (`400`) is charged. Call the free `GET /merchants` first. The helpers that could skip the charge (`hasAttestations`, `isDuplicate` in `src/service.ts`) are not wired into the paywall.
+
+### What happens if I omit `outcome` or misspell it?
+
+The attestation is recorded as `fulfilled` (`src/service.ts` line 151), which inflates the merchant's score. Send an explicit, valid `outcome`.
+
+### What does "signed" mean, and what if I do not set `SIGNING_SECRET`?
+
+Artifacts are canonical JSON signed with HMAC-SHA256, checked by the free `POST /verify`. Only holders of the secret can verify or issue them. When `SIGNING_SECRET` is unset the server falls back to a secret that is public in the source and prints no warning, so set your own before deploying. The copy in `.env.example` (`change-me-in-production`) is also public.
+
+### Where is the data stored?
+
+In `attestations.json` under `DATA_DIR` (default `./data`), loaded at start and rewritten on each attestation. It is a single-process file store with no locking, so run one instance.
+
+### How do I test it?
+
+There is no test suite. `npm run build` type-checks with `tsc`, and `npm run client` exercises the paid flow end to end against a local server.
+
+## More
+
+Agent-facing docs: [skill.md](skill.md), `GET /.well-known/x402` on a running server, [examples/mcp-tool.md](examples/mcp-tool.md), [examples/curl.md](examples/curl.md). Docs site: [nirholas.github.io/x402-reputation](https://nirholas.github.io/x402-reputation/) ([tutorial](https://nirholas.github.io/x402-reputation/tutorial.md), [API](https://nirholas.github.io/x402-reputation/api.md), [agents](https://nirholas.github.io/x402-reputation/agents.md)). Part of the [x402 Suite](https://github.com/nirholas/x402-suite). Contact: nichxbt@gmail.com.
 
 ## License
 

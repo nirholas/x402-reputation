@@ -78,7 +78,7 @@ Response `200`:
 }
 ```
 
-Merchants with no attestations on file return a **free** `404 NO_ATTESTATIONS` — the paywall declines to charge for an empty report.
+Merchants with no attestations on file return `404 NO_ATTESTATIONS`, but only after the payment has settled (the paywall runs first). List `GET /merchants` before buying a report.
 
 ### POST /attest — $0.001
 Record what happened after a payment settled. Returns the signed attestation record linking the payment tx to the outcome.
@@ -124,7 +124,7 @@ Response `201`:
 }
 ```
 
-One attestor may attest to one payment once. A duplicate is rejected **before** the paywall, so the second attempt is free.
+One attestor may attest to one payment once. A duplicate is rejected with `409`, but only after the paywall has settled the payment, so the second attempt is charged too.
 
 ### GET /merchants — free
 Every merchant with attestations on file, so you know which ids are worth scoring.

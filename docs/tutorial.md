@@ -55,9 +55,9 @@ x402-reputation listening on http://localhost:4024
 
 ## 4. Your first 402
 
-There is nothing to score until something has been attested, and an unknown
-merchant is a **free** 404 rather than a paid one. So start with the write side —
-call the paid attest route with no payment:
+There is nothing to score until something has been attested, and scoring an
+unknown merchant still costs a cent (the 404 comes after payment settles). So
+start with the write side. Call the paid attest route with no payment:
 
 ```bash
 curl -s -i -X POST http://localhost:4024/attest \
@@ -181,11 +181,13 @@ The report's `attestorsByRail` shows how the evidence splits, and
 `payment.rail` is inferred from the network you name — so a merchant that only
 ever gets attested by one rail's users is visible as such.
 
-## 10. Duplicates are free
+## 10. Duplicates are not free
 
 One attestor may attest to one payment once. A repeat gets `409
-DUPLICATE_ATTESTATION` **before** the paywall runs, so the second attempt costs
-nothing. Same for scoring a merchant nobody has attested to: free `404`.
+DUPLICATE_ATTESTATION`, but only after the paywall has settled the payment, so
+the second attempt still costs a cent. Same for scoring a merchant nobody has
+attested to: the `404` arrives after payment. Check the free `GET /merchants`
+first.
 
 
 ## Next
