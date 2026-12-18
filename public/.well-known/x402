@@ -1,41 +1,37 @@
 {
-  "x402Version": 1,
+  "x402Version": 2,
   "name": "x402-reputation",
   "description": "Did the merchant actually deliver? Reliability scores computed from signed fulfillment attestations",
   "homepage": "https://nirholas.github.io/x402-reputation/",
   "skill": "skill.md",
   "networks": [
-    "base-sepolia",
-    "base",
-    "solana-devnet",
-    "solana"
+    "eip155:84532",
+    "eip155:8453",
+    "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+    "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
   ],
   "payTo": {
     "evm": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
     "solana": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW"
-  },
-  "facilitators": {
-    "evm": "https://x402.org/facilitator",
-    "solana": "https://facilitator.payai.network"
   },
   "resources": [
     {
       "resource": "GET /score/:merchantId",
       "description": "Signed reliability report for a merchant, computed from fulfillment attestations: score, fulfillment rate, refund rate, outcome breakdown, attestor spread across rails, recent sample, and confidence.",
       "price": "$0.001",
-      "network": "base-sepolia",
+      "network": "eip155:84532",
       "asset": "USDC",
       "accepts": [
         {
           "scheme": "exact",
-          "network": "base-sepolia",
+          "network": "eip155:84532",
           "asset": "USDC",
           "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
           "price": "$0.001"
         },
         {
           "scheme": "exact",
-          "network": "solana-devnet",
+          "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
           "asset": "USDC",
           "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
           "price": "$0.001"
@@ -133,19 +129,19 @@
       "resource": "POST /attest",
       "description": "Record a signed fulfillment attestation linking a settled payment (tx hash on either rail) to its outcome. Returns the signed record.",
       "price": "$0.001",
-      "network": "base-sepolia",
+      "network": "eip155:84532",
       "asset": "USDC",
       "accepts": [
         {
           "scheme": "exact",
-          "network": "base-sepolia",
+          "network": "eip155:84532",
           "asset": "USDC",
           "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
           "price": "$0.001"
         },
         {
           "scheme": "exact",
-          "network": "solana-devnet",
+          "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
           "asset": "USDC",
           "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
           "price": "$0.001"
@@ -231,7 +227,7 @@
       "resource": "GET /merchants",
       "description": "Every merchant with attestations on file, so you know which ids are worth scoring.",
       "price": "$0",
-      "network": "base-sepolia",
+      "network": "eip155:84532",
       "asset": "USDC",
       "accepts": [],
       "outputSchema": {
@@ -250,7 +246,7 @@
       "resource": "GET /attestations/:id",
       "description": "One signed attestation record, so a report's sample can be re-checked individually.",
       "price": "$0",
-      "network": "base-sepolia",
+      "network": "eip155:84532",
       "asset": "USDC",
       "accepts": [],
       "outputSchema": {
@@ -261,7 +257,7 @@
       "resource": "POST /verify",
       "description": "Verify the HMAC-SHA256 signature of any attestation or score report.",
       "price": "$0",
-      "network": "base-sepolia",
+      "network": "eip155:84532",
       "asset": "USDC",
       "accepts": [],
       "outputSchema": {
@@ -277,7 +273,7 @@
       "resource": "GET /health",
       "description": "Liveness probe.",
       "price": "$0",
-      "network": "base-sepolia",
+      "network": "eip155:84532",
       "asset": "USDC",
       "accepts": [],
       "outputSchema": {

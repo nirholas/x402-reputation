@@ -26,10 +26,9 @@ The variables that matter:
 |---|---|---|
 | `PAY_TO_ADDRESS` | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | EVM address paid on the Base rail |
 | `SOLANA_PAY_TO_ADDRESS` | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | Solana pubkey paid on the Solana rail |
-| `NETWORK` | `base-sepolia` | `base` for EVM mainnet |
-| `SOLANA_NETWORK` | `devnet` | `mainnet-beta` for Solana mainnet |
-| `FACILITATOR_URL` | `https://x402.org/facilitator` | Verifies + settles the **EVM** rail |
-| `SOLANA_FACILITATOR_URL` | `https://facilitator.payai.network` | Verifies + settles the **Solana** rail |
+| `NETWORK` | `base-sepolia` | `base` for EVM mainnet (or a CAIP-2 id such as `eip155:8453`) |
+| `SOLANA_NETWORK` | follows `NETWORK` | Devnet with `base-sepolia`, mainnet with `base`; set `devnet` / `mainnet-beta` to override |
+| `FACILITATOR_URL` | `https://x402.org/facilitator` on testnets, `https://facilitator.payai.network` on mainnet | Verifies + settles **both** rails |
 | `SIGNING_SECRET` | `dev-secret-change-me` | HMAC key for signed artifacts — change it |
 | `PORT` | `4024` | HTTP port |
 
@@ -47,58 +46,60 @@ The banner prints both rails:
 ```
 x402-reputation listening on http://localhost:4024
   Pay in USDC on Base or Solana — your client picks the rail.
-  rail 1  EVM     network=base-sepolia  payTo=0x40252CFDF8B20Ed757D61ff157719F33Ec332402
-                  facilitator=https://x402.org/facilitator
-  rail 2  Solana  network=solana-devnet  payTo=WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW
-                  facilitator=https://facilitator.payai.network
+  rail 1  EVM     eip155:84532                             payTo=0x40252CFDF8B20Ed757D61ff157719F33Ec332402
+  rail 2  Solana  solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1  payTo=WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW
+  facilitator: https://x402.org/facilitator (settles both rails)
 ```
 
 ## 4. Your first 402
 
-There is nothing to score until something has been attested, and scoring an
-unknown merchant still costs a cent (the 404 comes after payment settles). So
-start with the write side. Call the paid attest route with no payment:
+There is nothing to score until something has been attested (scoring an
+unknown merchant gets a 404, which is not charged). So start with the write
+side. Call the paid attest route with no payment:
 
 ```bash
 curl -s -i -X POST http://localhost:4024/attest \
   -H 'content-type: application/json' \
   -d '{"merchantId":"osteria-fiorentina.example","outcome":"fulfilled",
-       "payment":{"network":"solana-devnet","transaction":"5Kq7xJ2mN","amount":"$0.75"},
+       "payment":{"network":"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1","transaction":"5Kq7xJ2mN","amount":"$0.75"},
        "attestor":"WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW"}'
 ```
 
-You get `HTTP/1.1 402 Payment Required` and a body whose `accepts` array holds
-**two** entries — one per rail. `maxAmountRequired` is in USDC base units
-(6 decimals), so `1000` = $0.001.
+You get `HTTP/1.1 402 Payment Required` with the x402 v2 challenge in the
+`PAYMENT-REQUIRED` header (base64) and the same object as the body. Its
+`accepts` array holds **two** entries, one per rail, with CAIP-2 networks
+(`eip155:84532` is Base Sepolia, `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` is
+Solana Devnet). `amount` is in USDC atomic units (6 decimals), so `1000` = $0.001.
 
 ## 5. Pay it
 
-### EVM rail (`x402-fetch`)
+### EVM rail (`@x402/fetch`)
 
 ```bash
 PRIVATE_KEY=0xYourFundedBaseSepoliaKey npm run client
 ```
 
-`x402-fetch` reads the 402, picks the `base-sepolia` entry, signs an EIP-3009
-`transferWithAuthorization` for exactly `maxAmountRequired`, and retries with
-the `X-PAYMENT` header. Get testnet USDC from the
+`@x402/fetch` reads the `PAYMENT-REQUIRED` header, picks the `eip155:84532`
+entry, signs an EIP-3009 `transferWithAuthorization` for exactly `amount`, and
+retries with the `PAYMENT-SIGNATURE` header. The payment is settled only if the route answers below 400. Get testnet USDC from the
 [Circle faucet](https://faucet.circle.com/).
 
 ### Solana rail
 
-Point any x402 Solana client at the same URL — it picks the `solana-devnet`
-entry instead. Browser wallets (Phantom) go through the drop-in
+Point any x402 v2 client with a Solana signer (`@x402/fetch` with
+`ExactSvmScheme` from `@x402/svm`) at the same URL — it picks the
+`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` entry instead. Browser wallets (Phantom) go through the drop-in
 [`@three-ws/x402-payment-modal`](https://www.npmjs.com/package/@three-ws/x402-payment-modal),
 which reads the same 402 and handles the prepare/sign/encode round trip.
 
-Note that the two rails use **different facilitators**. `https://x402.org/facilitator`
-settles Base; Solana settlement goes to `SOLANA_FACILITATOR_URL`
-(`https://facilitator.payai.network` by default). The server picks the right one
-from the rail the payment arrived on. To check whether a facilitator handles a
-network, ask it:
+One facilitator settles **both** rails: `https://x402.org/facilitator` on the
+test networks, `https://facilitator.payai.network` on mainnet (or whatever
+`FACILITATOR_URL` names). At startup the server reads the facilitator's
+`/supported` list, leaves out any rail it cannot settle, and takes the Solana
+`feePayer` from it. To check what a facilitator handles, ask it:
 
 ```bash
-curl -s https://facilitator.payai.network/supported | jq '.kinds[] | select(.network | startswith("solana"))'
+curl -s https://x402.org/facilitator/supported | jq '.kinds[] | {x402Version, network}'
 ```
 
 ## 6. Read the artifact
@@ -106,10 +107,11 @@ curl -s https://facilitator.payai.network/supported | jq '.kinds[] | select(.net
 The `200` body **is** the thing you bought — reliability report (fulfillment rate, refund rate, sample attestations).
 No callbacks, no polling for a later delivery.
 
-The response also carries `X-PAYMENT-RESPONSE`, a base64 JSON receipt:
+The response also carries `PAYMENT-RESPONSE`, the facilitator's settlement
+result as base64 JSON:
 
 ```json
-{ "success": true, "rail": "evm", "network": "base-sepolia", "transaction": "0x…", "payer": "0x…" }
+{ "success": true, "transaction": "0x…", "network": "eip155:84532", "payer": "0x…" }
 ```
 
 Every artifact is signed with HMAC-SHA256 over its canonical JSON. Check one:
@@ -124,19 +126,19 @@ curl -s -X POST http://localhost:4024/verify \
 
 ```bash
 NETWORK=base \
-SOLANA_NETWORK=mainnet-beta \
 PAY_TO_ADDRESS=0xYourRealAddress \
 SOLANA_PAY_TO_ADDRESS=YourRealSolanaPubkey \
-FACILITATOR_URL=https://your-mainnet-evm-facilitator \
-SOLANA_FACILITATOR_URL=https://facilitator.payai.network \
 SIGNING_SECRET=$(openssl rand -hex 32) \
 npm run build && npm start
 ```
 
-Mainnet USDC is real money: use mainnet-capable facilitators on **both** rails
-(Coinbase CDP's for Base, for example; PayAI already lists `solana` mainnet),
-set a real `SIGNING_SECRET`, and put the service behind TLS so the `resource`
-URL in the 402 challenge matches what clients actually call.
+With `NETWORK=base` the Solana rail moves to mainnet too and the facilitator
+defaults to PayAI (`https://facilitator.payai.network`), which settles Base and
+Solana mainnet; `x402.org/facilitator` settles only Base Sepolia and Solana
+Devnet. Mainnet USDC is real money: set a real `SIGNING_SECRET`, put the service behind TLS so the
+`resource` URL in the 402 challenge matches what clients actually call. The
+Solana fee payer comes from the facilitator's `/supported` list, so there is
+nothing to pin.
 
 ## 8. How the score is actually computed
 
@@ -160,7 +162,7 @@ comes from sample size and attestor spread:
 
 | Attestations | Distinct attestors | Confidence |
 |---|---|---|
-| 0 | — | `none` — the route 404s (after payment; check `GET /merchants` first) |
+| 0 | — | `none` — the route 404s (not charged; check `GET /merchants` first) |
 | 1-2, or only 1 attestor | — | `low` |
 | 3-9, or 2-3 attestors | — | `medium` |
 | 10+ and 4+ attestors | — | `high` |
@@ -181,13 +183,13 @@ The report's `attestorsByRail` shows how the evidence splits, and
 `payment.rail` is inferred from the network you name — so a merchant that only
 ever gets attested by one rail's users is visible as such.
 
-## 10. Duplicates are not free
+## 10. Duplicates cost nothing
 
 One attestor may attest to one payment once. A repeat gets `409
-DUPLICATE_ATTESTATION`, but only after the paywall has settled the payment, so
-the second attempt still costs a cent. Same for scoring a merchant nobody has
-attested to: the `404` arrives after payment. Check the free `GET /merchants`
-first.
+DUPLICATE_ATTESTATION`, and because the paywall settles only after the route
+answers below 400, the payment you signed for it is never settled. Same for
+scoring a merchant nobody has attested to: the `404` is not charged. Check the
+free `GET /merchants` first anyway, it saves a round trip.
 
 
 ## Next

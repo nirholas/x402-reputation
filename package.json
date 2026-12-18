@@ -1,6 +1,6 @@
 {
   "name": "x402-reputation",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "x402-reputation is a TypeScript Express service that stores signed merchant fulfillment attestations and sells a recency-weighted reliability score computed from them, $0.001 per call in USDC over x402 on Base or Solana.",
   "license": "Apache-2.0",
   "author": "nirholas <nichxbt@gmail.com>",
@@ -35,17 +35,20 @@
     "client": "tsx examples/agent-client.ts"
   },
   "dependencies": {
+    "@x402/core": "^2.34.0",
+    "@x402/evm": "^2.34.0",
+    "@x402/extensions": "^2.34.0",
+    "@x402/svm": "^2.34.0",
     "dotenv": "^18.0.10",
-    "express": "^5.3.0",
-    "x402": "^1.2.0"
+    "express": "^5.3.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
+    "@x402/fetch": "^2.34.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "viem": "^2.58.10",
-    "x402-fetch": "^1.2.0"
+    "viem": "^2.58.10"
   },
   "engines": {
     "node": "^22.20.0 || >=24.5.0"

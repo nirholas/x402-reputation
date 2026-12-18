@@ -16,7 +16,7 @@
  *   - **Dual-rail attestors.** An attestor is an EVM address *or* a Solana
  *     pubkey; both count, and the report says how the evidence splits.
  *   - **One attestation per payment per attestor.** Duplicates are rejected
- *     *before* payment, so nobody pays for a rejected write.
+ *     before the x402 payment settles, so nobody pays for a rejected write.
  */
 import { randomUUID } from "node:crypto";
 import { signArtifact, type Signed } from "./sign.js";
@@ -187,6 +187,16 @@ export function createAttestation(body: Record<string, unknown>): Signed<Attesta
   attestations[attestation.attestationId] = signed;
   persist();
   return signed;
+}
+
+/**
+ * Drop an attestation again. Used when the x402 payment for `POST /attest` does
+ * not settle after the record was written, so unpaid attestations never count.
+ */
+export function removeAttestation(attestationId: string): void {
+  if (!(attestationId in attestations)) return;
+  delete attestations[attestationId];
+  persist();
 }
 
 function decayWeight(attestedAt: string, now: number): number {

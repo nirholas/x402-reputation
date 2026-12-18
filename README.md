@@ -17,12 +17,12 @@ cp .env.example .env     # every value has a default
 npm run dev              # http://localhost:4024
 ```
 
-Probe the paid routes (no `X-PAYMENT` header, so you get the `402` challenge with both rails):
+Probe the paid routes (no `PAYMENT-SIGNATURE` header, so you get the `402` challenge with both rails):
 
 ```bash
 curl -i http://localhost:4024/score/osteria-fiorentina.example
 curl -i -X POST http://localhost:4024/attest -H 'content-type: application/json' \
-  -d '{"merchantId":"osteria-fiorentina.example","outcome":"fulfilled","payment":{"transaction":"0xabc","network":"base-sepolia","amount":"$0.01"},"attestor":"0x40252CFDF8B20Ed757D61ff157719F33Ec332402"}'
+  -d '{"merchantId":"osteria-fiorentina.example","outcome":"fulfilled","payment":{"transaction":"0xabc","network":"eip155:84532","amount":"$0.01"},"attestor":"0x40252CFDF8B20Ed757D61ff157719F33Ec332402"}'
 ```
 
 The full paid flow (attest, score, verify) runs from a Base Sepolia wallet with USDC ([faucet](https://faucet.circle.com)):
@@ -33,14 +33,14 @@ PRIVATE_KEY=0x... npm run client
 
 ## Payment requirements
 
-Both paid routes cost `$0.001` (1000 atomic USDC) and answer an unpaid request with `402`, `x402Version: 1`, scheme `exact`, `maxTimeoutSeconds: 120`, and one `accepts` entry per rail. Read from `src/payments.ts`:
+Both paid routes cost `$0.001` (1000 atomic USDC) and answer an unpaid request with `402` (x402 v2): the `PaymentRequired` object in the base64 `PAYMENT-REQUIRED` header and as the body, with `x402Version: 2`, scheme `exact`, `maxTimeoutSeconds: 120`, one `accepts` entry per rail (CAIP-2 networks) and the Bazaar discovery extension. Pay by retrying with `PAYMENT-SIGNATURE`; the receipt comes back in `PAYMENT-RESPONSE`. Read from `src/payments.ts` and `src/x402.ts`:
 
-| Rail | Network (default) | Facilitator (default) | Override |
-|---|---|---|---|
-| EVM | `base-sepolia` (testnet) | `https://x402.org/facilitator` | `NETWORK=base`, `FACILITATOR_URL` |
-| Solana | `solana-devnet` (testnet) | `https://facilitator.payai.network` | `SOLANA_NETWORK=mainnet-beta`, `SOLANA_FACILITATOR_URL` |
+| Rail | Network (default) | Mainnet |
+|---|---|---|
+| EVM | `eip155:84532` (Base Sepolia) | `eip155:8453` with `NETWORK=base` |
+| Solana | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (Devnet) | `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`; follows `NETWORK` unless `SOLANA_NETWORK` is set |
 
-Both default to test networks. `payTo` defaults to the x402 Suite's public addresses (`PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS` override them; the server prints a note while defaults are in use). On Solana the facilitator's fee-payer account is read from its `/supported` endpoint at first use (`SOLANA_FEE_PAYER` pins it, a built-in PayAI account is the fallback), so a payer needs USDC but no SOL. Settlement happens before the route handler runs.
+Both default to test networks. One facilitator verifies and settles both rails: `https://x402.org/facilitator` on testnets and `https://facilitator.payai.network` on mainnet unless `FACILITATOR_URL` is set; rails it cannot settle are left out of the 402. `payTo` defaults to the x402 Suite's public addresses (`PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS` override them; the server prints a note while defaults are in use). On Solana the fee-payer account comes from the facilitator's `/supported` list, so a payer needs USDC but no SOL. The payment is verified before the route handler runs and settled only if the handler answers below 400.
 
 ## API
 
@@ -62,8 +62,9 @@ Both default to test networks. `payTo` defaults to the x402 Suite's public addre
 |---|---|---|
 | `PORT`, `DATA_DIR` | `4024`, `data` | Listen port; folder holding `attestations.json` |
 | `PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS` | Suite public addresses | Where fees are paid |
-| `NETWORK`, `FACILITATOR_URL` | `base-sepolia`, x402.org | EVM rail |
-| `SOLANA_NETWORK`, `SOLANA_FACILITATOR_URL`, `SOLANA_FEE_PAYER` | `solana-devnet`, PayAI, discovered | Solana rail |
+| `NETWORK` | `base-sepolia` | EVM network: `base-sepolia` or `base`, or a CAIP-2 id |
+| `SOLANA_NETWORK` | follows `NETWORK` | `devnet` or `mainnet-beta`, or a CAIP-2 id |
+| `FACILITATOR_URL` | x402.org on testnets, PayAI on mainnet | Verifies and settles both rails |
 | `SIGNING_SECRET` | `dev-secret-change-me` (public) | HMAC key for every signed artifact |
 | `HALF_LIFE_DAYS`, `MAX_ATTESTOR_SHARE`, `SAMPLE_SIZE` | `30`, `0.25`, `5` | Scoring knobs |
 
@@ -83,11 +84,11 @@ No. `payment.transaction` is stored as given, and neither it nor the attestor is
 
 ### What do I pay with, and on which network?
 
-USDC at $0.001 per paid call, on Base (`base-sepolia` by default) or Solana (`solana-devnet` by default). The client picks the rail from the 402 `accepts` array. Set `NETWORK=base` and `SOLANA_NETWORK=mainnet-beta` for mainnet.
+USDC at $0.001 per paid call, on Base (`eip155:84532`, Base Sepolia, by default) or Solana (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`, Devnet, by default). The client picks the rail from the 402 `accepts` array. Set `NETWORK=base` for mainnet; the Solana rail and the facilitator follow.
 
 ### Do I pay for a 404 or a duplicate?
 
-Yes. The `402` challenge is issued before the merchant is looked up or the body is read, and payment settles before the handler runs, so an unknown merchant (`404 NO_ATTESTATIONS`), a duplicate attestation (`409 DUPLICATE_ATTESTATION`) or an invalid body (`400`) is charged. Call the free `GET /merchants` first. The helpers that could skip the charge (`hasAttestations`, `isDuplicate` in `src/service.ts`) are not wired into the paywall.
+No. The `402` challenge is issued before the merchant is looked up or the body is read, so you still sign a payment for those requests, but it is settled only if the handler answers below 400. An unknown merchant (`404 NO_ATTESTATIONS`), a duplicate attestation (`409 DUPLICATE_ATTESTATION`) or an invalid body (`400`) is not charged. If settlement fails after `POST /attest` wrote its record, the record is removed again, so an unpaid attestation never counts.
 
 ### What happens if I omit `outcome` or misspell it?
 

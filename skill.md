@@ -53,7 +53,7 @@ Response `200`:
       "outcome": "fulfilled",
       "payment": {
         "rail": "solana",
-        "network": "solana-devnet",
+        "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
         "transaction": "5Kq7xJ2mN…signature…",
         "amount": "$0.75"
       },
@@ -70,8 +70,8 @@ Response `200`:
   "algorithm": "HMAC-SHA256",
   "settlement": {
     "rail": "evm",
-    "network": "base-sepolia",
-    "transaction": "0xabc…",
+    "network": "eip155:84532",
+    "transaction": null,
     "payer": "0xPayer…",
     "amount": "1000"
   }
@@ -89,7 +89,7 @@ Request body:
   "merchantId": "osteria-fiorentina.example",
   "outcome": "fulfilled",
   "payment": {
-    "network": "solana-devnet",
+    "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
     "transaction": "5Kq7xJ2mN…",
     "amount": "$0.75"
   },
@@ -109,7 +109,7 @@ Response `201`:
   "outcome": "fulfilled",
   "payment": {
     "rail": "solana",
-    "network": "solana-devnet",
+    "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
     "transaction": "5Kq7xJ2mN…signature…",
     "amount": "$0.75"
   },
@@ -124,7 +124,7 @@ Response `201`:
 }
 ```
 
-One attestor may attest to one payment once. A duplicate is rejected with `409`, but only after the paywall has settled the payment, so the second attempt is charged too.
+One attestor may attest to one payment once. A duplicate is rejected with `409`, and the payment for that request is not settled, so the second attempt costs nothing.
 
 ### GET /merchants — free
 Every merchant with attestations on file, so you know which ids are worth scoring.
@@ -159,7 +159,7 @@ Response `200`:
   "outcome": "fulfilled",
   "payment": {
     "rail": "solana",
-    "network": "solana-devnet",
+    "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
     "transaction": "5Kq7xJ2mN…signature…",
     "amount": "$0.75"
   },
@@ -186,7 +186,7 @@ Request body:
   "outcome": "fulfilled",
   "payment": {
     "rail": "solana",
-    "network": "solana-devnet",
+    "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
     "transaction": "5Kq7xJ2mN…signature…",
     "amount": "$0.75"
   },
@@ -223,29 +223,32 @@ Response `200`:
 
 **Pay in USDC on Base or Solana — your client picks the rail.**
 
-Every paid route answers an unpaid request with `402` and an `accepts` array
-holding both rails:
+Every paid route answers an unpaid request with `402`: the x402 v2
+`PaymentRequired` object in the `PAYMENT-REQUIRED` header (base64) and as the
+JSON body, with an `accepts` array holding both rails (CAIP-2 networks):
 
 ```json
 {
-  "x402Version": 1,
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": { "url": "{BASE_URL}/score/osteria-fiorentina.example", "description": "Reliability report for merchant osteria-fiorentina.example", "mimeType": "application/json" },
   "accepts": [
-    { "scheme": "exact", "network": "base-sepolia", "asset": "USDC (0x036CbD53842c5426634e7929541eC2318f3dCF7e)",
-      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402", "maxAmountRequired": "<base units, 6 decimals>" },
-    { "scheme": "exact", "network": "solana-devnet", "asset": "USDC (4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU)",
-      "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW", "maxAmountRequired": "<base units, 6 decimals>",
-      "extra": { "feePayer": "<facilitator sponsor>" } }
-  ]
+    { "scheme": "exact", "network": "eip155:84532", "amount": "1000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402", "maxTimeoutSeconds": 120, "extra": { "name": "USDC", "version": "2" } },
+    { "scheme": "exact", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "amount": "1000", "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW", "maxTimeoutSeconds": 120, "extra": { "feePayer": "<the facilitator's fee payer>" } }
+  ],
+  "extensions": { "bazaar": { "…": "how to call the route and what it returns" } }
 }
 ```
 
-- Protocol: **x402** (HTTP 402). Asset **USDC** on both rails.
-- EVM networks: `base-sepolia` (default) or `base` (`NETWORK=base`).
-- Solana networks: `solana-devnet` (default) or `solana` (`SOLANA_NETWORK=mainnet-beta`).
-- Facilitators — **one per rail, they are not interchangeable**:
-  - EVM: `https://x402.org/facilitator` (`FACILITATOR_URL`)
-  - Solana: `https://facilitator.payai.network` (`SOLANA_FACILITATOR_URL`) — the x402.org facilitator does not settle Solana.
-- Pay via `x402-fetch` (EVM), a Solana x402 client, or any x402-capable client: call the route, read `402`, pick an entry from `accepts`, sign, retry with the `X-PAYMENT` header. You get the artifact in the `200` body plus an `X-PAYMENT-RESPONSE` header carrying the settlement receipt (`{ rail, network, transaction, payer }`).
+`amount` is in USDC atomic units (6 decimals).
+
+- Protocol: **x402 v2** (HTTP 402). Asset **USDC** on both rails.
+- EVM networks: `eip155:84532` Base Sepolia (default) or `eip155:8453` Base (`NETWORK=base`).
+- Solana networks: `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` Devnet (default) or `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` mainnet. The Solana network follows the EVM one unless `SOLANA_NETWORK` is set.
+- Facilitator — **one settles both rails** (`FACILITATOR_URL`): `https://x402.org/facilitator` on test networks (default), `https://facilitator.payai.network` on mainnet. The Solana `feePayer` comes from the facilitator's `/supported` list, so you need USDC but no SOL.
+- Pay with `@x402/fetch` (register `ExactEvmScheme` from `@x402/evm` and/or `ExactSvmScheme` from `@x402/svm`) or any x402 v2 client: call the route, read the `402`, pick an entry from `accepts`, sign, retry with the `PAYMENT-SIGNATURE` header. The artifact comes back in the response body plus a `PAYMENT-RESPONSE` header carrying the facilitator's settlement result (`{ success, transaction, network, payer }`). The payment is verified first and settled only if the route answers below 400, so a `400`, `404` or `409` costs nothing. A v1 `X-PAYMENT` header is refused with a 402.
 
 ## Error codes
 
@@ -255,16 +258,16 @@ holding both rails:
 | 400 | `INVALID_WALLET` | `attestor` is neither an EVM address nor a Solana pubkey |
 | 400 | `INVALID_MERCHANT_ID` | `merchantId` is not 2-64 chars of `[a-z0-9._:-]` |
 | 400 | `MISSING_PAYMENT_TX` | `payment.transaction` is required — every attestation names a settled payment |
-| 404 | `NO_ATTESTATIONS` | Nothing on file for that merchant — payment has settled, list `GET /merchants` first |
+| 404 | `NO_ATTESTATIONS` | Nothing on file for that merchant — not charged; list `GET /merchants` first |
 | 404 | `ATTESTATION_NOT_FOUND` | Unknown attestationId |
-| 409 | `DUPLICATE_ATTESTATION` | This attestor already attested to this payment — payment has settled |
+| 409 | `DUPLICATE_ATTESTATION` | This attestor already attested to this payment — not charged |
 | 400 | `BAD_REQUEST` | Malformed body |
 
 Both paid routes answer 402 with their payment terms **before** the merchant id is looked
 up and before the attestation body is inspected, so either route can be priced and probed
-without a merchant that already has attestations on file. The flip side is that payment
-settles before the artifact is attempted: list what is scoreable with the free
-`GET /merchants` before buying a report.
+without a merchant that already has attestations on file. The payment is settled only
+after the route answers below 400, so a `404` or `409` is not charged; still, list what is
+scoreable with the free `GET /merchants` before buying a report.
 
 ## Discovery
 

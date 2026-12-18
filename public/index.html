@@ -58,8 +58,8 @@ footer{margin-top:30px;font-size:.82rem;color:var(--muted)}
 </ul>
 </div>
 <p class="tag">Pay in USDC on <b>Base</b> or <b>Solana</b> — your client picks the rail. An unpaid
-request answers <code>402</code> with both options and the schema of what you are buying; retry with
-an <code>X-PAYMENT</code> header and the artifact comes back in the same round trip.</p>
+request answers <code>402</code> (x402 v2, <code>PAYMENT-REQUIRED</code> header) with both options and the schema of what you are buying; retry with
+a <code>PAYMENT-SIGNATURE</code> header and the artifact comes back in the same round trip. You are charged only if it succeeds.</p>
 <footer>
 <a href="/openapi.json">OpenAPI</a> · <a href="/.well-known/x402">x402 manifest</a> ·
 <a href="https://github.com/nirholas/x402-reputation">source</a>

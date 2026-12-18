@@ -12,13 +12,24 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { privateKeyToAccount } from "viem/accounts";
-import { wrapFetchWithPayment } from "x402-fetch";
+import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
 
 const BASE = process.env.REPUTATION_URL ?? "http://localhost:4024";
-const payFetch = wrapFetchWithPayment(
-  fetch,
-  privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`),
+/** Most this tool will sign for in one call, in USDC atomic units: $0.01. */
+const MAX_PER_CALL = 10000n;
+
+const client = new x402Client().register(
+  "eip155:*",
+  new ExactEvmScheme(privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`)),
 );
+// The price is in the 402; refuse to sign anything above the cap.
+client.onBeforePaymentCreation(async ({ selectedRequirements }) => {
+  if (BigInt(selectedRequirements.amount) > MAX_PER_CALL) {
+    return { abort: true, reason: `price ${selectedRequirements.amount} is above the per-call cap` };
+  }
+});
+const payFetch = wrapFetchWithPayment(fetch, client);
 
 const server = new McpServer({ name: "x402-reputation", version: "0.1.0" });
 
@@ -38,7 +49,7 @@ server.tool(
   {
     merchantId: z.string(),
     outcome: z.enum(["fulfilled", "partial", "failed", "refunded"]),
-    network: z.string().describe("e.g. base-sepolia or solana-devnet"),
+    network: z.string().describe("CAIP-2 id of the payment, e.g. eip155:84532 or solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"),
     transaction: z.string().describe("Settlement tx hash / signature"),
     amount: z.string().optional(),
     attestor: z.string().describe("Your wallet: EVM address or Solana pubkey"),
@@ -58,7 +69,7 @@ await server.connect(new StdioServerTransport());
 ```
 
 ```bash
-npm i @modelcontextprotocol/sdk zod viem x402-fetch
+npm i @modelcontextprotocol/sdk zod viem @x402/fetch @x402/evm
 ```
 
 ## 2. Register it with Claude Desktop
@@ -84,18 +95,19 @@ For Claude Code: `claude mcp add x402-reputation -- npx -y tsx /absolute/path/to
 
 ## 3. Paying on Solana instead
 
-`wrapFetchWithPayment` covers the EVM rail. For the Solana rail, swap it for an
-x402 Solana client (or the browser modal's
-[`/server` helpers](https://www.npmjs.com/package/@three-ws/x402-payment-modal))
-and select the `solana-devnet` / `solana` entry from the 402 `accepts` array.
-That entry's `extra.feePayer` comes from the Solana facilitator
-(`SOLANA_FACILITATOR_URL`, PayAI by default), which is a different service from
-the EVM one. The tool definitions above do not change — only the fetch wrapper does.
+The client above only has an EVM signer, so it pays the Base entry. Register the
+official SVM scheme (`ExactSvmScheme` from `@x402/svm/exact/client`, with a
+Solana keypair signer) on `"solana:*"` and the client can pay the Solana entry
+(`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` on Devnet) instead. That entry's
+`extra.feePayer` comes from the same facilitator that settles both rails, so the
+key needs USDC but no SOL. The tool definitions above do not change — only the
+client setup does.
 
 ## 4. Spending guardrails
 
-Give the MCP server its own funded key with a small balance. Every route here is
-sub-cent to a few cents, and the price is quoted in the 402 before anything is
-signed, so an agent can refuse a call whose price exceeds its budget.
+Give the MCP server its own funded key with a small balance. The price is quoted
+in the 402 before anything is signed, and the `onBeforePaymentCreation` hook
+above refuses any call above `MAX_PER_CALL` (x402 v2 receipts carry no amount,
+so check the requirement before signing, not the receipt after).
 
 Full endpoint reference: [skill.md](https://github.com/nirholas/x402-reputation/blob/main/skill.md).

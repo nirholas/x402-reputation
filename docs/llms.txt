@@ -2,7 +2,7 @@
 
 > x402-reputation is a TypeScript Express service that stores signed merchant fulfillment attestations and sells a recency-weighted reliability score computed from them, $0.001 per call in USDC over x402 on Base or Solana.
 
-Self-contained: no external API or key, state in a JSON file. Attestations are not checked against a chain and attestors are not authenticated, so a score summarises claims. Both rails default to test networks (base-sepolia, solana-devnet). Apache-2.0.
+Self-contained: no external API or key, state in a JSON file. Attestations are not checked against a chain and attestors are not authenticated, so a score summarises claims. x402 v2. Both rails default to test networks (Base Sepolia eip155:84532, Solana Devnet solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1). Apache-2.0.
 
 ## Docs
 

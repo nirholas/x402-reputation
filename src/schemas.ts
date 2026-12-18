@@ -2,14 +2,15 @@
  * Per-route request/response schemas published in the x402 402 challenge.
  *
  * Generated from `openapi.json` so the discovery metadata and the runtime
- * challenge cannot drift apart: `accepts[].outputSchema.input` describes how to
- * call the route, `accepts[].outputSchema.output` describes what the paid 200
- * returns. Keys match the paywall route map in `server.ts` exactly.
+ * challenge cannot drift apart. Each pair is sent as the x402 v2 Bazaar
+ * discovery extension (`extensions.bazaar`): `input` describes how to call the
+ * route, `output` describes what the paid response returns. Keys match the
+ * paywall route map in `server.ts` exactly.
  *
  * Update `openapi.json` first, then re-derive this file.
  */
 
-/** x402 Bazaar-style schema pair carried by every accept entry. */
+/** Schema pair published as the x402 v2 Bazaar extension for each paid route. */
 export type RouteSchema = {
   /** How to invoke the route: method, query params and/or JSON body fields. */
   input: Record<string, unknown>;

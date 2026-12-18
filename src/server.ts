@@ -3,16 +3,18 @@ import express from "express";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { paywall, payToBanner, withSettlement } from "./payments.js";
+import { onPaymentNotSettled, paywall, payToBanner, withSettlement } from "./payments.js";
 import { ROUTE_SCHEMAS } from "./schemas.js";
 import {
   createAttestation,
   getAttestation,
   merchantIndex,
+  removeAttestation,
   ReputationError,
   scoreMerchant,
 } from "./service.js";
 import { verify } from "./sign.js";
+import { liveManifest } from "./x402.js";
 import { WalletError } from "./wallet.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,24 +31,35 @@ app.use(express.json({ limit: "64kb" }));
 // attestation body is inspected, so a discovery probe (or any agent) can read
 // these routes' payment terms without naming a merchant that already has
 // attestations on file. An unknown merchant (404) or a duplicate attestation
-// (409) is the handler's business, after payment — list what is scoreable with
-// the free `GET /merchants` first.
+// (409) is the handler's business — list what is scoreable with the free
+// `GET /merchants` first.
+//
+// Both routes use the x402 v2 default order: verify the payment, run the
+// handler, and settle only if it answered below 400, so a 400/404/409 costs
+// nothing. Neither handler needs the settlement transaction to act (the
+// `settlement` copy in the body is a convenience; the hash is in the
+// PAYMENT-RESPONSE header). `POST /attest` writes its record before the payment
+// settles, so it registers an undo step: if settlement then fails, the
+// attestation is removed and an unpaid write never counts toward a score.
 app.use(
-  paywall({
-    "GET /score/:merchantId": (req) => {
-      const merchantId = decodeURIComponent(req.path.split("/")[2] || "");
-      return {
+  paywall(
+    {
+      "GET /score/:merchantId": (req) => {
+        const merchantId = decodeURIComponent(req.path.split("/")[2] || "");
+        return {
+          price: "$0.001",
+          description: `Reliability report for merchant ${merchantId}`,
+          outputSchema: ROUTE_SCHEMAS["GET /score/:merchantId"],
+        };
+      },
+      "POST /attest": {
         price: "$0.001",
-        description: `Reliability report for merchant ${merchantId}`,
-        outputSchema: ROUTE_SCHEMAS["GET /score/:merchantId"],
-      };
+        description: "Record a signed fulfillment attestation",
+        outputSchema: ROUTE_SCHEMAS["POST /attest"],
+      },
     },
-    "POST /attest": {
-      price: "$0.001",
-      description: "Record a signed fulfillment attestation",
-      outputSchema: ROUTE_SCHEMAS["POST /attest"],
-    },
-  }),
+    { service: "x402-reputation" },
+  ),
 );
 
 // ---- Free routes ------------------------------------------------------------
@@ -83,6 +96,7 @@ app.get("/score/:merchantId", (req, res) => {
 app.post("/attest", (req, res) => {
   try {
     const attestation = createAttestation(req.body ?? {});
+    onPaymentNotSettled(req, () => removeAttestation(attestation.attestationId));
     res.status(201).json(withSettlement(attestation, req));
   } catch (err) {
     return fail(res, err);
@@ -98,8 +112,20 @@ function fail(res: express.Response, err: unknown): void {
 }
 
 // ---- Static (includes /.well-known/x402) ------------------------------------
-app.get("/.well-known/x402", (_req, res) => {
-  res.type("application/json").send(readFileSync(path.join(ROOT, "public/.well-known/x402"), "utf8"));
+// Discovery manifest with the live rails (networks, payTo, facilitator).
+const manifest = JSON.parse(readFileSync(path.join(ROOT, "public/.well-known/x402"), "utf8")) as Record<
+  string,
+  unknown
+>;
+app.get("/.well-known/x402", async (_req, res) => {
+  const live = await liveManifest(manifest);
+  // Free routes ("$0") take no payment: they list no accepts and no network.
+  live.resources = (live.resources as Record<string, unknown>[]).map((r) => {
+    if (r.price !== "$0") return r;
+    const { accepts: _a, network: _n, networks: _ns, ...rest } = r;
+    return { ...rest, accepts: [] };
+  });
+  res.type("application/json").send(JSON.stringify(live, null, 2));
 });
 app.get("/skill.md", (_req, res) => {
   res.type("text/markdown").send(readFileSync(path.join(ROOT, "skill.md"), "utf8"));
